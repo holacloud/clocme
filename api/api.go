@@ -23,6 +23,7 @@ import (
 	"github.com/fulldump/box"
 
 	"github.com/holacloud/clocme/chart"
+	"github.com/holacloud/clocme/embeds"
 	"github.com/holacloud/clocme/model"
 	"github.com/holacloud/clocme/raster"
 	"github.com/holacloud/clocme/service"
@@ -37,23 +38,36 @@ var templatesFS embed.FS
 type API struct {
 	svc       *service.Service
 	raster    *raster.Rasterizer
+	embeds    *embeds.Counter
+	admins    []string
 	baseURL   string
 	version   string
 	templates *template.Template
 }
 
+type Options struct {
+	BaseURL string
+	Version string
+	Embeds  *embeds.Counter // nil: image hits are not counted
+	Admins  []string        // hola.cloud users (id, nick or email) allowed in /admin
+}
+
 // New builds the HTTP handler: the box router wrapped in the access log.
-func New(svc *service.Service, rz *raster.Rasterizer, baseURL, version string) (http.Handler, error) {
+func New(svc *service.Service, rz *raster.Rasterizer, opts Options) (http.Handler, error) {
 	a := &API{
 		svc:     svc,
 		raster:  rz,
-		baseURL: strings.TrimSuffix(baseURL, "/"),
-		version: version,
+		embeds:  opts.Embeds,
+		admins:  opts.Admins,
+		baseURL: strings.TrimSuffix(opts.BaseURL, "/"),
+		version: opts.Version,
 	}
 
 	t, err := template.New("").Funcs(template.FuncMap{
-		"compact": chart.FormatCompact,
-		"since":   since,
+		"compact":     chart.FormatCompact,
+		"since":       since,
+		"sourceLabel": func(s string) string { return embedSourceLabels[s][0] },
+		"sourceHelp":  func(s string) string { return embedSourceLabels[s][1] },
 		"short": func(sha string) string {
 			if len(sha) > 7 {
 				return sha[:7]
@@ -82,6 +96,7 @@ func New(svc *service.Service, rz *raster.Rasterizer, baseURL, version string) (
 	b.HandleFunc("GET", "/og.png", a.ogHome)
 	b.HandleFunc("GET", "/sitemap.xml", a.sitemap)
 	b.HandleFunc("GET", "/robots.txt", a.robots)
+	b.HandleFunc("GET", "/admin", a.admin)
 	b.HandleFunc("GET", "/healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 
 	static, _ := fs.Sub(staticFS, "static")
@@ -115,6 +130,7 @@ type pageMeta struct {
 	Description string
 	Canonical   string
 	NoIndex     bool
+	Private     bool // admin pages: no analytics
 
 	// Social preview (og:image / twitter:image). LargeImage selects the
 	// twitter "summary_large_image" card, otherwise "summary".
@@ -130,6 +146,7 @@ type homeData struct {
 	BaseURL string
 	Version string
 	Recent  []*model.Repo
+	Active  []*model.Repo // most recent commits, so the home never runs dry
 	Error   string
 	Input   string
 }
@@ -148,12 +165,23 @@ func (a *API) homeMeta(noIndex bool) pageMeta {
 	return m
 }
 
-func (a *API) home(w http.ResponseWriter, r *http.Request) {
-	recent, err := a.svc.Recent(r.Context(), 12)
+// homeLists loads the repo lists shown on the home page.
+func (a *API) homeLists(ctx context.Context, d *homeData) {
+	recent, err := a.svc.Recent(ctx, 12)
 	if err != nil {
 		slog.Error("recent repos", "err", err)
 	}
-	a.render(w, http.StatusOK, "home.html", homeData{Meta: a.homeMeta(false), BaseURL: a.baseURL, Version: a.version, Recent: recent})
+	active, err := a.svc.Active(ctx, 12, recent)
+	if err != nil {
+		slog.Error("active repos", "err", err)
+	}
+	d.Recent, d.Active = recent, active
+}
+
+func (a *API) home(w http.ResponseWriter, r *http.Request) {
+	d := homeData{Meta: a.homeMeta(false), BaseURL: a.baseURL, Version: a.version}
+	a.homeLists(r.Context(), &d)
+	a.render(w, http.StatusOK, "home.html", d)
 }
 
 // goTo receives the home form (?repo=...) and redirects to the repo page.
@@ -161,8 +189,9 @@ func (a *API) goTo(w http.ResponseWriter, r *http.Request) {
 	input := r.URL.Query().Get("repo")
 	slug, err := parseRepoInput(input)
 	if err != nil {
-		recent, _ := a.svc.Recent(r.Context(), 12)
-		a.render(w, http.StatusBadRequest, "home.html", homeData{Meta: a.homeMeta(true), BaseURL: a.baseURL, Version: a.version, Recent: recent, Error: err.Error(), Input: input})
+		d := homeData{Meta: a.homeMeta(true), BaseURL: a.baseURL, Version: a.version, Error: err.Error(), Input: input}
+		a.homeLists(r.Context(), &d)
+		a.render(w, http.StatusBadRequest, "home.html", d)
 		return
 	}
 	http.Redirect(w, r, "/"+slug, http.StatusSeeOther)
@@ -219,6 +248,10 @@ func (a *API) repo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if format == FormatSVG || format == FormatPNG {
+		a.countEmbed(r, repo)
+	}
+
 	switch format {
 	case FormatJSON:
 		a.repoJSON(w, r, repo)
@@ -238,8 +271,9 @@ func (a *API) notFound(w http.ResponseWriter, r *http.Request, format string, op
 		w.WriteHeader(http.StatusNotFound)
 		json.NewEncoder(w).Encode(map[string]string{"error": msg})
 	case FormatHTML:
-		recent, _ := a.svc.Recent(r.Context(), 12)
-		a.render(w, http.StatusNotFound, "home.html", homeData{Meta: a.homeMeta(true), BaseURL: a.baseURL, Version: a.version, Recent: recent, Error: msg, Input: slug})
+		d := homeData{Meta: a.homeMeta(true), BaseURL: a.baseURL, Version: a.version, Error: msg, Input: slug}
+		a.homeLists(r.Context(), &d)
+		a.render(w, http.StatusNotFound, "home.html", d)
 	default:
 		// 200 so that image proxies display the message instead of a broken image.
 		writeSVG(w, "no-cache", func(buf *bytes.Buffer) error { return chart.RenderMessage(buf, slug, msg, opts) })

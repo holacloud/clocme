@@ -28,4 +28,19 @@
 </section>
 {{end}}
 
+{{if .Active}}
+<section>
+  <h2>Recently active</h2>
+  <div class="grid-cards">
+    {{range .Active}}
+    <a class="card" href="/{{.Slug}}">
+      <img src="/{{.Slug}}.svg?title=0&legend=0&w=400&h=200" alt="Lines of code of {{.Owner}}/{{.Name}}" loading="lazy" width="400" height="200">
+      <span>{{.Owner}}/<strong>{{.Name}}</strong></span>
+      <small class="card-when">last commit {{since .LastCommitAt}}</small>
+    </a>
+    {{end}}
+  </div>
+</section>
+{{end}}
+
 {{template "foot"}}

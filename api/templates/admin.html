@@ -1,0 +1,95 @@
+{{template "head" .Meta}}
+
+<section class="admin">
+  <hgroup>
+    <h1>Embeds</h1>
+    <p>Chart images (SVG/PNG) fetched from outside these pages. Signed in as {{with .User.Nick}}{{.}}{{else}}{{.User.ID}}{{end}}.</p>
+  </hgroup>
+
+  {{if not .Enabled}}
+  <p class="error">Counting is not enabled.</p>
+  {{else}}
+
+  <div class="admin-stats">
+    <article><small>Total</small><strong>{{.Total}}</strong></article>
+    <article><small>Today (UTC)</small><strong>{{.Today}}</strong></article>
+    <article><small>Last 7 days</small><strong>{{.Last7d}}</strong></article>
+    <article><small>Last 30 days</small><strong>{{.Last30d}}</strong></article>
+  </div>
+
+  <div class="admin-stats">
+    {{range .Sources}}
+    <article title="{{sourceHelp .Name}}"><small>{{sourceLabel .Name}}</small><strong>{{.Count}}</strong></article>
+    {{end}}
+  </div>
+
+  <h2>Last 30 days</h2>
+  <div class="admin-days" role="img" aria-label="Hits per day, last 30 days">
+    {{range .Days}}<div class="admin-day" title="{{.Day}}: {{.Count}}"><span style="height: {{printf "%.1f" .Percent}}%"></span></div>{{end}}
+  </div>
+
+  <h2>Repositories</h2>
+  {{if .Repos}}
+  <div class="overflow-auto">
+  <table class="striped admin-table">
+    <thead>
+      <tr>
+        <th>Repository</th>
+        <th class="num">Total</th>
+        <th class="num">7 days</th>
+        <th class="num">GitHub</th>
+        <th class="num">Web</th>
+        <th class="num">Previews</th>
+        <th class="num">Other</th>
+        <th>Top sites</th>
+        <th>Last hit</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Repos}}
+      <tr>
+        <td><a href="/{{.Slug}}">{{.Slug}}</a></td>
+        <td class="num"><strong>{{.Total}}</strong></td>
+        <td class="num">{{.Last7d}}</td>
+        <td class="num">{{index .Sources "github"}}</td>
+        <td class="num">{{index .Sources "web"}}</td>
+        <td class="num">{{index .Sources "preview"}}</td>
+        <td class="num">{{index .Sources "other"}}</td>
+        <td><small>{{range $i, $s := .TopSites}}{{if $i}}, {{end}}{{$s.Name}} ({{$s.Count}}){{end}}</small></td>
+        <td><small>{{since .LastAt}}</small></td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{if .MoreRepos}}<p><small>And {{.MoreRepos}} more.</small></p>{{end}}
+  {{else}}
+  <p>No embeds counted yet.</p>
+  {{end}}
+
+  <div class="grid">
+    <div>
+      <h2>Sites</h2>
+      <p><small>Pages of other sites showing a chart (host of the Referer).</small></p>
+      {{if .Referers}}
+      <table class="striped admin-table">
+        <tbody>{{range .Referers}}<tr><td>{{.Name}}</td><td class="num">{{.Count}}</td></tr>{{end}}</tbody>
+      </table>
+      {{else}}<p>None yet.</p>{{end}}
+    </div>
+    <div>
+      <h2>Clients</h2>
+      <p><small>Link preview crawlers and clients without a Referer.</small></p>
+      {{if .Clients}}
+      <table class="striped admin-table">
+        <tbody>{{range .Clients}}<tr><td>{{.Name}}</td><td class="num">{{.Count}}</td></tr>{{end}}</tbody>
+      </table>
+      {{else}}<p>None yet.</p>{{end}}
+    </div>
+  </div>
+
+  <p><small>These are fetches, not views: GitHub's image proxy and preview crawlers cache the image (30 minutes for the SVG) and only come back when it expires. Requests from these pages are not counted.</small></p>
+  {{end}}
+</section>
+
+{{template "foot"}}

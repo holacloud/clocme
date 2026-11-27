@@ -246,3 +246,67 @@ func TestErrorIsRetriedSoonOnRequest(t *testing.T) {
 		t.Fatalf("expected retry, got %q", id)
 	}
 }
+
+func TestActive(t *testing.T) {
+	s := newTestService(nil, nil)
+	ctx := context.Background()
+	put := func(name, status string, last time.Time) *model.Repo {
+		id, _ := model.RepoID("github.com", "o", name)
+		r := &model.Repo{Id: store.NewId(id), Host: "github.com", Owner: "o", Name: name, Status: status, HeadCommit: "abc", LastCommitAt: last}
+		if err := s.repos.Put(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	now := time.Now()
+	put("old", model.StatusReady, now.Add(-48*time.Hour))
+	fresh := put("fresh", model.StatusReady, now.Add(-time.Hour))
+	put("newest", model.StatusReady, now)
+	put("broken", model.StatusError, now)
+	put("unknown", model.StatusReady, time.Time{}) // not backfilled yet
+
+	got, err := s.Active(ctx, 10, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, r := range got {
+		names = append(names, r.Name)
+	}
+	if strings.Join(names, " ") != "newest fresh old" {
+		t.Errorf("active: %v", names)
+	}
+
+	got, _ = s.Active(ctx, 1, []*model.Repo{fresh})
+	if len(got) != 1 || got[0].Name != "newest" {
+		t.Errorf("limit/exclude: %v", got)
+	}
+}
+
+func TestLastCommitAt(t *testing.T) {
+	now := time.Unix(1000, 0)
+	if got := model.LastCommitAt([]model.Point{{Time: 10}, {Time: 900}}, now); got.Unix() != 900 {
+		t.Errorf("got %v", got)
+	}
+	if got := model.LastCommitAt([]model.Point{{Time: 5000}}, now); !got.Equal(now) {
+		t.Errorf("future commit not capped: %v", got)
+	}
+	if got := model.LastCommitAt(nil, now); !got.IsZero() {
+		t.Errorf("no points: %v", got)
+	}
+}
+
+func TestBackfillLastCommit(t *testing.T) {
+	s := newTestService(nil, nil)
+	ctx := context.Background()
+	id, _ := model.RepoID("github.com", "o", "r")
+	analyzed := time.Unix(2000, 0)
+	s.repos.Put(ctx, &model.Repo{Id: store.NewId(id), Host: "github.com", Owner: "o", Name: "r", Status: model.StatusReady, HeadCommit: "abc", UpdatedAt: analyzed})
+	s.putSeries(ctx, id, []model.Point{{Time: 100}, {Time: 1500}})
+
+	s.backfillLastCommit(ctx)
+	r, _ := s.Get(ctx, id)
+	if r.LastCommitAt.Unix() != 1500 {
+		t.Errorf("last commit %v", r.LastCommitAt)
+	}
+}

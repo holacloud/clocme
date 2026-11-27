@@ -21,6 +21,7 @@
 }
 .grid-cards .card:hover { border-color: var(--pico-primary-border); }
 .grid-cards img { width: 100%; height: auto; }
+.card-when { margin-top: -.35rem; font-size: .78rem; color: var(--pico-muted-color); }
 
 .chart-card { padding: .5rem; position: relative; }
 .chart-card img.chart { width: 100%; height: auto; display: block; }
@@ -123,3 +124,14 @@ td, th { font-variant-numeric: tabular-nums; }
   .owner-tools { flex-direction: column; gap: 0; }
   .owner-tools select { flex: 0 0 auto; }
 }
+
+/* admin */
+.admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.admin-stats article { margin: 0; padding: .75rem 1rem; display: flex; flex-direction: column; }
+.admin-stats small { color: var(--pico-muted-color); }
+.admin-stats strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.admin-days { display: flex; align-items: flex-end; gap: 2px; height: 120px; margin-bottom: 2rem; border-bottom: 1px solid var(--pico-muted-border-color); }
+.admin-day { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.admin-day span { display: block; width: 100%; min-height: 1px; background: var(--pico-primary-background); border-radius: 2px 2px 0 0; }
+.admin-table { font-size: .85rem; }
+.admin-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -170,6 +170,30 @@ func (s *Service) Recent(ctx context.Context, n int) ([]*model.Repo, error) {
 	return ready, nil
 }
 
+// Active returns the ready repos with the most recent commits, skipping the
+// ids in exclude (e.g. those already shown as recently charted).
+func (s *Service) Active(ctx context.Context, n int, exclude []*model.Repo) ([]*model.Repo, error) {
+	all, err := s.repos.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	skip := map[string]bool{}
+	for _, r := range exclude {
+		skip[r.Id.Id] = true
+	}
+	active := all[:0]
+	for _, r := range all {
+		if r.Status == model.StatusReady && !r.LastCommitAt.IsZero() && !skip[r.Id.Id] {
+			active = append(active, r)
+		}
+	}
+	sort.Slice(active, func(i, j int) bool { return active[i].LastCommitAt.After(active[j].LastCommitAt) })
+	if len(active) > n {
+		active = active[:n]
+	}
+	return active, nil
+}
+
 // Request registers a repo if unknown and enqueues it (priority) if new or
 // stale. It never blocks on git operations.
 func (s *Service) Request(ctx context.Context, host, owner, name string) (*model.Repo, error) {
@@ -264,6 +288,7 @@ func (s *Service) signal() {
 // Run starts the workers and blocks until ctx is done.
 func (s *Service) Run(ctx context.Context) {
 	s.recoverInterrupted(ctx)
+	go s.backfillLastCommit(ctx)
 
 	var wg sync.WaitGroup
 	for i := 0; i < s.opts.Workers; i++ {
@@ -291,6 +316,48 @@ func (s *Service) recoverInterrupted(ctx context.Context) {
 		case r.Status == model.StatusPending || outdated(r):
 			s.EnqueueBulk(r.Id.Id)
 		}
+	}
+}
+
+// backfillLastCommit fills LastCommitAt of repos analyzed before the field
+// existed, from the last point of their series.
+func (s *Service) backfillLastCommit(ctx context.Context) {
+	all, err := s.repos.List(ctx)
+	if err != nil {
+		slog.Error("backfill last commit", "err", err)
+		return
+	}
+	n := 0
+	for _, r := range all {
+		if ctx.Err() != nil {
+			return
+		}
+		if r.HeadCommit == "" || !r.LastCommitAt.IsZero() {
+			continue
+		}
+		points, err := s.Series(ctx, r.Id.Id)
+		if err != nil || len(points) == 0 {
+			continue
+		}
+		capAt := r.UpdatedAt // when it was analyzed
+		if capAt.IsZero() {
+			capAt = time.Now()
+		}
+		t := model.LastCommitAt(points, capAt)
+		_, err = s.update(ctx, r.Id.Id, func(r *model.Repo) error {
+			if r.LastCommitAt.IsZero() { // a worker may have set it meanwhile
+				r.LastCommitAt = t
+			}
+			return nil
+		})
+		if err != nil {
+			slog.Error("backfill last commit", "repo", r.Id.Id, "err", err)
+			continue
+		}
+		n++
+	}
+	if n > 0 {
+		slog.Info("backfilled last commit dates", "repos", n)
 	}
 }
 
@@ -477,6 +544,7 @@ func (s *Service) processRepo(ctx context.Context, id string) error {
 		if len(points) > 0 {
 			r.Latest = points[len(points)-1].Languages
 		}
+		r.LastCommitAt = model.LastCommitAt(points, now)
 		r.CheckedAt = now
 		r.UpdatedAt = now
 		return nil

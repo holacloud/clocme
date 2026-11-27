@@ -21,6 +21,10 @@ type Config struct {
 	MaxOwnerRepos         int   `json:"max_owner_repos" usage:"Max repos listed and enqueued per user/organization page (0 = no limit)"`
 	AnalyzeTimeoutMinutes int   `json:"analyze_timeout_minutes" usage:"Max minutes for one sync+analysis"`
 
+	// /admin is behind Glue2 authentication (X-Glue-Authentication): enable
+	// "Auth" in the Glue2 project and list the allowed users here.
+	Admins []string `json:"admins" usage:"hola.cloud users (id, nick or email) allowed to open /admin; empty disables it"`
+
 	Telegram telegram.Config `json:"telegram"`
 
 	// Logs always go to stderr (docker logs); with a logger_id they are also

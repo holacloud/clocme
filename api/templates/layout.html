@@ -38,7 +38,9 @@
   <link rel="stylesheet" href="/static/vendor/pico.min.css">
   <link rel="stylesheet" href="/static/app.css">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  {{- if not .Private}}
   <script defer src="https://umami.hola.cloud/script.js" data-website-id="4e824050-ded7-4a3b-b4aa-8dbb2af78340"></script>
+  {{- end}}
 </head>
 <body>
   <header class="container">

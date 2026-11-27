@@ -80,9 +80,12 @@ Requirements on the server: docker with the compose plugin, git, curl, flock.
 7. Glue2 (TLS and certificate are automatic): route the host
    `cloc.hola.cloud` to `http://127.0.0.1:7070` (`PORT` in `ci.env`). The
    port only listens on loopback (`LISTEN`), so Glue2 must run on the host.
-   The route must be public (no Glue2 login) and forward the `Accept` and
+   The route must stay public and forward the `Accept` and
    `Sec-Fetch-Dest` headers: the same URL serves the SVG or the HTML page
-   depending on them.
+   depending on them. For `/admin`, enable "Auth" in the Glue2 project
+   (it only adds `X-Glue-Authentication` when there is a session, it does
+   not require one) and set `"admins": ["<your nick or email>"]` in
+   `config.json`.
 
 ## Operations
 

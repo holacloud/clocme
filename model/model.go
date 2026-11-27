@@ -89,6 +89,10 @@ type Repo struct {
 	RequestedAt time.Time `json:"requested_at"` // last time somebody asked for it
 	CheckedAt   time.Time `json:"checked_at"`   // last time a worker looked at the remote
 	UpdatedAt   time.Time `json:"updated_at"`   // last time the series changed
+
+	// LastCommitAt is the committer time of the last analyzed commit (capped
+	// at analysis time, commits dated in the future are not "recent").
+	LastCommitAt time.Time `json:"last_commit_at,omitempty"`
 }
 
 // Series is the heavy document with one point per commit.
@@ -100,6 +104,18 @@ type Series struct {
 // Slug is the canonical "host/owner/name" used in URLs.
 func (r *Repo) Slug() string {
 	return r.Host + "/" + r.Owner + "/" + r.Name
+}
+
+// LastCommitAt is the time of the last point, capped at now.
+func LastCommitAt(points []Point, now time.Time) time.Time {
+	if len(points) == 0 {
+		return time.Time{}
+	}
+	t := time.Unix(points[len(points)-1].Time, 0)
+	if t.After(now) {
+		return now
+	}
+	return t
 }
 
 func (r *Repo) CloneURL() string {

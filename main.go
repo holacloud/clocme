@@ -21,6 +21,7 @@ import (
 	"github.com/holacloud/clocme/analyzer"
 	"github.com/holacloud/clocme/api"
 	"github.com/holacloud/clocme/config"
+	"github.com/holacloud/clocme/embeds"
 	"github.com/holacloud/clocme/githost"
 	"github.com/holacloud/clocme/logship"
 	"github.com/holacloud/clocme/model"
@@ -76,6 +77,17 @@ func main() {
 		fatal("owners store", err)
 	}
 
+	// Embed counters live in memory (embeds.Counter) and are saved
+	// periodically: disk only, no cache needed.
+	embedStore, err := store.NewStoreDisk[model.Embeds](filepath.Join(c.DataDir, "embeds"))
+	if err != nil {
+		fatal("embeds store", err)
+	}
+	counter, err := embeds.New(context.Background(), embedStore)
+	if err != nil {
+		fatal("embeds counters", err)
+	}
+
 	a := analyzer.New(analyzer.Config{
 		ReposDir:     filepath.Join(c.DataDir, "clones"),
 		CacheDir:     filepath.Join(c.DataDir, "blobcache"),
@@ -98,7 +110,12 @@ func main() {
 		slog.Warn("rsvg-convert not found: PNG social previews (og:image) disabled")
 	}
 
-	b, err := api.New(svc, rz, c.BaseURL, config.VERSION)
+	b, err := api.New(svc, rz, api.Options{
+		BaseURL: c.BaseURL,
+		Version: config.VERSION,
+		Embeds:  counter,
+		Admins:  c.Admins,
+	})
 	if err != nil {
 		fatal("api", err)
 	}
@@ -107,6 +124,11 @@ func main() {
 	defer stop()
 
 	go svc.Run(ctx)
+	countersDone := make(chan struct{})
+	go func() {
+		counter.Run(ctx, time.Minute) // saves one last time when ctx is done
+		close(countersDone)
+	}()
 
 	server := &http.Server{
 		Addr:              c.Addr,
@@ -125,6 +147,8 @@ func main() {
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("http server", "err", err)
 	}
+	stop() // the server may have failed on its own: stop the counters too
+	<-countersDone
 	slog.Info("bye")
 	shipper.Close(5 * time.Second) // deliver the last lines
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

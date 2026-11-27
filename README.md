@@ -120,6 +120,23 @@ A `github_token` is strongly recommended: without it the GitHub API allows
 only 60 requests/hour (one per analysis). A fine-grained token with
 "Public repositories (read-only)" and no permissions is enough.
 
+### Admin
+
+`/admin` shows how many times the chart images (SVG/PNG) were fetched from
+outside our own pages, per repo: through GitHub's image proxy (READMEs,
+issues), from other sites (with the host of the page), by link preview and
+search crawlers, and the rest (no `Referer`: other proxies, email clients,
+curl...). They are fetches, not views: GitHub's proxy and crawlers cache the
+image. Counters are kept in memory and saved to `data/embeds/` every minute
+and on shutdown.
+
+It is protected by Glue2: enable "Auth" in the Glue2 project (public pages
+keep working without a session) and list the allowed users in `admins` (id,
+nick or email from the `X-Glue-Authentication` header Glue2 injects). With
+an empty list `/admin` answers 404. Anonymous visitors are sent to Glue2's
+`/auth/login`. The header is trusted because Glue2 drops it from incoming
+requests and the service only listens on loopback.
+
 Without docker: `make run`, `make test` (needs Go and git; `config.json` in
 the repo root is picked up too).
 
@@ -130,4 +147,5 @@ data/repos/      repo metadata (holacloud/store, disk + memory cache)
 data/series/     one point per commit per repo (holacloud/store, disk)
 data/clones/     bare git clones
 data/blobcache/  per-blob line counts
+data/embeds/     image fetch counters per repo, see Admin
 ```

@@ -27,7 +27,7 @@ func newTestAPI(t *testing.T, repos ...*model.Repo) *httptest.Server {
 		}
 	}
 	svc := service.New(rs, store.NewStoreMemory[model.Series](), store.NewStoreMemory[model.Owner](), nil, nil, telegram.New(telegram.Config{}), service.Options{RefreshInterval: time.Hour})
-	b, err := New(svc, raster.New(), "https://cloc.example", "test")
+	b, err := New(svc, raster.New(), Options{BaseURL: "https://cloc.example", Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,7 +38,7 @@ func TestOwnerPage(t *testing.T) {
 	ready := testRepo("acme", "rocket", model.StatusReady, "abcdef0123")
 	rs.Put(context.Background(), ready)
 	svc := service.New(rs, store.NewStoreMemory[model.Series](), store.NewStoreMemory[model.Owner](), nil, fakeOwnerHost{}, telegram.New(telegram.Config{}), service.Options{RefreshInterval: time.Hour})
-	b, err := New(svc, raster.New(), "https://cloc.example", "test")
+	b, err := New(svc, raster.New(), Options{BaseURL: "https://cloc.example", Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
